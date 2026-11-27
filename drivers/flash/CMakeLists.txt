@@ -237,6 +237,7 @@ zephyr_library_include_directories_ifdef(
 )
 
 zephyr_library_sources_ifdef(CONFIG_SOC_FLASH_MCUX_C40 flash_mcux_c40.c)
+zephyr_library_sources_ifdef(CONFIG_FLASH_NXP_S32_HSE_PROTECTION flash_nxp_s32_hse_ex_op.c)
 
 if(CONFIG_SOC_FLASH_MCUX_C40 AND CONFIG_CODE_DATA_RELOCATION)
   # Relocate the Zephyr driver to RAM when relocation is enabled

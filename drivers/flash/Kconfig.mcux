@@ -210,6 +210,7 @@ config SOC_FLASH_MCUX_C40
 	select FLASH_HAS_DRIVER_ENABLED
 	select FLASH_HAS_EXPLICIT_ERASE
 	select FLASH_HAS_PAGE_LAYOUT
+	select FLASH_HAS_EX_OP if NXP_S32_HSE
 	# C40 uses controller commands, not CPU stores to flash
 	# so we are not relaxing MPU for ROM writes.
 	# Relocate driver/HAL when XIP so erase/program run from SRAM:
@@ -218,6 +219,25 @@ config SOC_FLASH_MCUX_C40
 	help
 	  Enable the NXP MCUX C40 internal flash driver
 	  Provides Zephyr flash driver using MCUX C40 HAL.
+
+config FLASH_NXP_S32_HSE_PROTECTION
+	bool "Debug lock through the HSE firmware"
+	default y
+	depends on SOC_FLASH_MCUX_C40
+	depends on NXP_S32_HSE
+	depends on FLASH_EX_OP_ENABLED
+	help
+	  Extended flash operations to read the lifecycle and debug key state, write the debug
+	  key, format the HSE key catalogs and advance the lifecycle. See
+	  zephyr/drivers/flash/nxp_s32_flash_api_extensions.h.
+
+config FLASH_NXP_S32_HSE_PROTECTION_PERMANENT
+	bool "Allow one-time programmable changes"
+	depends on FLASH_NXP_S32_HSE_PROTECTION
+	help
+	  Allow writing the debug key and advancing to OEM_PROD or IN_FIELD. Both are permanent:
+	  after the lifecycle advances, the debug port only opens with the debug key. Without
+	  this option only the simulated lifecycles, which revert at reset, can be set.
 
 config SOC_FLASH_MCUX_C40_APPLY_PROTECTION
 	bool "Apply default protection windows (IVT/MCUboot) at init"

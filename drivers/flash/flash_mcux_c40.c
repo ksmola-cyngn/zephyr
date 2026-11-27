@@ -23,6 +23,10 @@ LOG_MODULE_REGISTER(flash_mcux_c40, CONFIG_FLASH_LOG_LEVEL);
 
 #include <fsl_c40_flash.h>
 
+#ifdef CONFIG_FLASH_NXP_S32_HSE_PROTECTION
+#include "flash_nxp_s32_hse_ex_op.h"
+#endif
+
 static inline int mcux_to_errno(status_t s)
 {
 	switch (s) {
@@ -320,6 +324,9 @@ static DEVICE_API(flash, mcux_c40_api) = {
 	.get_parameters = flash_mcux_c40_get_parameters,
 #ifdef CONFIG_FLASH_PAGE_LAYOUT
 	.page_layout = flash_mcux_c40_pages_layout,
+#endif
+#ifdef CONFIG_FLASH_NXP_S32_HSE_PROTECTION
+	.ex_op = flash_nxp_s32_hse_ex_op,
 #endif
 };
 
