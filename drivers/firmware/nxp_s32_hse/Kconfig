@@ -1,0 +1,20 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config NXP_S32_HSE
+	bool "NXP S32 HSE firmware interface"
+	default y
+	depends on DT_HAS_NXP_S32_HSE_ENABLED
+	help
+	  Requests to the HSE firmware through one HSE messaging unit. The HSE firmware must be
+	  installed.
+
+if NXP_S32_HSE
+
+config NXP_S32_HSE_INIT_PRIORITY
+	int "HSE interface init priority"
+	default 40
+	help
+	  Must come before the drivers that use the HSE, such as the HSE RNG.
+
+endif # NXP_S32_HSE
