@@ -18,3 +18,36 @@ config ENTROPY_NXP_ELS_TRNG
 	select ENTROPY_HAS_DRIVER
 	help
 	  This option enables the ELS true random number generator (TRNG)
+
+config ENTROPY_NXP_S32_HSE_RNG
+	bool "NXP S32 HSE random number generator"
+	default y
+	depends on DT_HAS_NXP_S32_HSE_RNG_ENABLED
+	select ENTROPY_HAS_DRIVER
+	help
+	  Random numbers from the HSE firmware. The HSE firmware must be installed.
+
+if ENTROPY_NXP_S32_HSE_RNG
+
+choice ENTROPY_NXP_S32_HSE_RNG_CLASS
+	prompt "HSE RNG class"
+	default ENTROPY_NXP_S32_HSE_RNG_CLASS_PTG3
+
+config ENTROPY_NXP_S32_HSE_RNG_CLASS_PTG3
+	bool "PTG.3"
+	help
+	  AIS 31 / SP 800-90B. Reseeds for every 16 bytes. Slowest.
+
+config ENTROPY_NXP_S32_HSE_RNG_CLASS_DRG4
+	bool "DRG.4"
+	help
+	  AIS 20 / SP 800-90A with prediction resistance: reseeds on every request.
+
+config ENTROPY_NXP_S32_HSE_RNG_CLASS_DRG3
+	bool "DRG.3"
+	help
+	  DRBG without prediction resistance. Fastest.
+
+endchoice
+
+endif # ENTROPY_NXP_S32_HSE_RNG

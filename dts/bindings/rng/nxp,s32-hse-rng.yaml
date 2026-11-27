@@ -1,0 +1,20 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP S32 HSE random number generator.
+
+  Random numbers come from the HSE firmware's Get Random Number service, requested through
+  the host side (MUB) of one HSE messaging unit. The HSE firmware must be installed.
+
+compatible: "nxp,s32-hse-rng"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+    description: Receive interrupt of the messaging unit.
