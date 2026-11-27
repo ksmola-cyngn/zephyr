@@ -46,6 +46,12 @@ static struct arm_mpu_region mpu_regions[] = {
 	MPU_REGION_ENTRY("PERIPHERALS", REGION_PERIPHERAL_BASE_ADDRESS,
 			 REGION_IO_ATTR(REGION_PERIPHERAL_SIZE)),
 
+#if DT_HAS_COMPAT_STATUS_OKAY(nxp_otp_uid)
+	/* Chip UID in UTEST, read-only, privileged */
+	MPU_REGION_ENTRY("UID", 0x1B000040,
+			 {DEVICE_NON_SHAREABLE | NOT_EXEC | REGION_32B | P_RO_U_NA_Msk}),
+#endif
+
 	/* No PPB region: the MPU doesn't apply to it */
 };
 
