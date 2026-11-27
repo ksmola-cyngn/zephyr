@@ -23,12 +23,23 @@ config SOC_SERIES_S32K3
 
 if SOC_SERIES_S32K3
 
+DT_S32K3_CODE_PARTITION := zephyr,code-partition
+
+config SOC_S32K3_CODE_PARTITION_OFFSET
+	hex
+	default $(sub_hex,$(dt_chosen_partition_addr_int,$(DT_S32K3_CODE_PARTITION)), \
+		$(dt_chosen_reg_addr_int,$(DT_CHOSEN_Z_FLASH)))
+	help
+	  Offset of the code partition in flash.
+
 config SOC_S32K3_IVT
 	bool
-	default y if XIP && (!BOOTLOADER_MCUBOOT || MCUBOOT) && !SOC_S32K358_CM7_2
+	default y if XIP && (!BOOTLOADER_MCUBOOT || MCUBOOT) && !SOC_S32K358_CM7_2 && \
+		     SOC_S32K3_CODE_PARTITION_OFFSET < 0x1000
 	help
 	  The image carries the image vector table the boot ROM starts the boot core from.
-	  Images loaded by MCUboot and images for a core other than the boot core do not.
+	  Images loaded by MCUboot, images for a core other than the boot core, and images
+	  linked further into flash (behind another bootloader) do not.
 
 config SOC_S32K3_START_CM7_2
 	bool "Start Cortex-M7_2"
