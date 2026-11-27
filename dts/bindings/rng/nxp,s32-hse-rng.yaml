@@ -4,17 +4,9 @@
 description: |
   NXP S32 HSE random number generator.
 
-  Random numbers come from the HSE firmware's Get Random Number service, requested through
-  the host side (MUB) of one HSE messaging unit. The HSE firmware must be installed.
+  Random numbers come from the HSE firmware's Get Random Number service. Child of an
+  nxp,s32-hse node.
 
 compatible: "nxp,s32-hse-rng"
 
 include: base.yaml
-
-properties:
-  reg:
-    required: true
-
-  interrupts:
-    required: true
-    description: Receive interrupt of the messaging unit.

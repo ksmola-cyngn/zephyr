@@ -23,6 +23,7 @@ config ENTROPY_NXP_S32_HSE_RNG
 	bool "NXP S32 HSE random number generator"
 	default y
 	depends on DT_HAS_NXP_S32_HSE_RNG_ENABLED
+	depends on NXP_S32_HSE
 	select ENTROPY_HAS_DRIVER
 	help
 	  Random numbers from the HSE firmware. The HSE firmware must be installed.
