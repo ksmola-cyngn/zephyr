@@ -4,18 +4,65 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#define DT_DRV_COMPAT nxp_mc_rgm
-
 #include <soc.h>
 #include <zephyr/drivers/hwinfo.h>
 #include <zephyr/logging/log.h>
 
 LOG_MODULE_REGISTER(hwinfo_nxp_rgm, CONFIG_HWINFO_LOG_LEVEL);
 
+#if DT_HAS_COMPAT_STATUS_OKAY(nxp_s32_mc_rgm)
+/*
+ * S32: the SoC's MC_RGM driver clears the status registers at boot and keeps what it
+ * found; report that.
+ */
+#include <mc_rgm.h>
+
+/* The register definitions the translation below uses, as soc.h picks the device */
+#if defined(CONFIG_SOC_S32K344)
+#include <S32K344_MC_RGM.h>
+#else
+#include <S32K358_MC_RGM.h>
+#endif
+
+static void rgm_read(uint32_t *des, uint32_t *fes)
+{
+	mc_rgm_reset_status(des, fes);
+}
+
+static void rgm_clear(void)
+{
+	mc_rgm_reset_status_clear();
+}
+#else
+#define DT_DRV_COMPAT nxp_mc_rgm
+
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1,
 	     "Exactly one nxp,mc-rgm node must be enabled");
 
 #define NXP_RGM ((MC_RGM_Type *)DT_INST_REG_ADDR(0))
+
+static void rgm_read(uint32_t *des, uint32_t *fes)
+{
+	*des = NXP_RGM->DES;
+	*fes = NXP_RGM->FES;
+}
+
+static void rgm_clear(void)
+{
+	MC_RGM_Type *base = NXP_RGM;
+	uint32_t des = base->DES;
+	uint32_t fes = base->FES;
+
+	/*
+	 * DES and FES status bits are write-1-to-clear. Writing back the value
+	 * just read clears exactly the latched events and leaves reserved and
+	 * unset bits untouched. At runtime the reset sources are no longer
+	 * asserting, so a single write clears them.
+	 */
+	base->DES = des;
+	base->FES = fes;
+}
+#endif
 
 /* All reset-cause flags this driver is able to report. */
 #define NXP_RGM_SUPPORTED_CAUSES                                              \
@@ -111,10 +158,10 @@ static uint32_t hwinfo_nxp_rgm_xlate_fes(uint32_t fes)
 
 int z_impl_hwinfo_get_reset_cause(uint32_t *cause)
 {
-	MC_RGM_Type *base = NXP_RGM;
-	uint32_t des = base->DES;
-	uint32_t fes = base->FES;
+	uint32_t des;
+	uint32_t fes;
 
+	rgm_read(&des, &fes);
 	*cause = hwinfo_nxp_rgm_xlate_des(des) | hwinfo_nxp_rgm_xlate_fes(fes);
 
 	LOG_DBG("DES = 0x%08x, FES = 0x%08x, cause = 0x%08x", des, fes, *cause);
@@ -124,18 +171,7 @@ int z_impl_hwinfo_get_reset_cause(uint32_t *cause)
 
 int z_impl_hwinfo_clear_reset_cause(void)
 {
-	MC_RGM_Type *base = NXP_RGM;
-	uint32_t des = base->DES;
-	uint32_t fes = base->FES;
-
-	/*
-	 * DES and FES status bits are write-1-to-clear. Writing back the value
-	 * just read clears exactly the latched events and leaves reserved and
-	 * unset bits untouched. At runtime the reset sources are no longer
-	 * asserting, so a single write clears them.
-	 */
-	base->DES = des;
-	base->FES = fes;
+	rgm_clear();
 
 	return 0;
 }
