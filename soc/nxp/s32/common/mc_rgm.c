@@ -9,6 +9,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
 
+#include "mc_rgm.h"
+
 /* Destructive Event Status Register */
 #define MC_RGM_DES                      0x0
 #define MC_RGM_DES_F_POR_MASK           BIT(0)
@@ -72,12 +74,31 @@ static int mc_rgm_clear_reset_status(uint32_t reg)
 	return timeout ? -ETIMEDOUT : 0U;
 }
 
+/* DES and FES as found at boot, before they are cleared below */
+static uint32_t boot_des;
+static uint32_t boot_fes;
+
+void mc_rgm_reset_status(uint32_t *des, uint32_t *fes)
+{
+	*des = boot_des;
+	*fes = boot_fes;
+}
+
+void mc_rgm_reset_status_clear(void)
+{
+	boot_des = 0U;
+	boot_fes = 0U;
+}
+
 static int mc_rgm_init(const struct device *dev)
 {
 	int err = 0;
 	uint32_t rst_status;
 
 	ARG_UNUSED(dev);
+
+	boot_des = REG_READ(MC_RGM_DES);
+	boot_fes = REG_READ(MC_RGM_FES);
 
 	/*
 	 * MC_RGM_FES must be cleared before writing 1 to any of the fields in MC_RGM_FERD,
