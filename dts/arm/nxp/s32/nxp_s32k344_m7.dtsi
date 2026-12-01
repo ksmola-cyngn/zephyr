@@ -466,6 +466,12 @@
 			status = "disabled";
 		};
 
+		uid: uid@1b000040 {
+			compatible = "nxp,otp-uid";
+			reg = <0x1b000040 0x8>;
+			status = "disabled";
+		};
+
 		qspi0: qspi@404cc000 {
 			compatible = "nxp,s32-qspi";
 			reg = <0x404cc000 0x4000>;
