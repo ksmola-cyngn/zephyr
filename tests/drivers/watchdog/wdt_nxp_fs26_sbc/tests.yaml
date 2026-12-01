@@ -8,3 +8,13 @@ tests:
     tags:
       - drivers
       - watchdog
+  drivers.watchdog.nxp_fs26_sbc.timeout_32bit:
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
+    extra_configs:
+      - CONFIG_TIMEOUT_64BIT=n
+    tags:
+      - drivers
+      - watchdog

@@ -201,8 +201,11 @@ static void wait_open_window(const struct device *dev)
 	if (d->period_ms != 0U) {
 		int64_t open = d->last_refresh_ms + d->closed_ms + OPEN_MARGIN_MS;
 
-		if (k_uptime_get() < open) {
-			k_sleep(K_TIMEOUT_ABS_MS(open));
+		int64_t now = k_uptime_get();
+
+		/* Relative, so it builds without CONFIG_TIMEOUT_64BIT (z-loader turns it off). */
+		if (now < open) {
+			k_sleep(K_MSEC(open - now));
 		}
 	}
 }
