@@ -1,0 +1,38 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig WDT_NXP_FS26_SBC
+	bool "NXP FS26 safety SBC driver (watchdog, FS0B, low-power off)"
+	default y
+	depends on DT_HAS_NXP_FS26_SBC_ENABLED
+	select SPI
+	select CRC
+	help
+	  The whole FS26: challenger watchdog through the watchdog API, fail-safe
+	  configuration, FS0B release, wake sources and LPOFF
+	  (include/zephyr/drivers/watchdog/wdt_nxp_fs26_sbc.h). An alternative
+	  to WDT_NXP_FS26 for the same chip.
+
+if WDT_NXP_FS26_SBC
+
+config WDT_NXP_FS26_SBC_INIT_PRIORITY
+	int "Init priority"
+	default 80
+	help
+	  After the SPI controller. Init only checks the bus: the chip is first
+	  touched by the first API call.
+
+config WDT_NXP_FS26_SBC_BENCH
+	bool "Bench hooks: deliberately wrong watchdog answers, raw register reads"
+	help
+	  fs26_sbc_bench_bad_answer() and fs26_sbc_bench_read(), to see on a
+	  bench what the chip does with bad refreshes. Never in a product.
+
+config WDT_NXP_FS26_SBC_EMUL
+	bool "Emulator of the FS26 on the SPI emulator bus"
+	default y
+	depends on EMUL && SPI_EMUL
+	help
+	  For tests on native_sim (wdt_nxp_fs26_sbc_emul.h).
+
+endif # WDT_NXP_FS26_SBC

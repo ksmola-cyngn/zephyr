@@ -1,0 +1,20 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The FS26 on native_sim's SPI emulator controller (wdt_nxp_fs26_sbc_emul.c).
+ */
+
+&spi0 {
+	fs26_wdt: watchdog@0 {
+		compatible = "nxp,fs26-sbc";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(5)>;
+		fault-error-limit = <6>;
+		wd-error-limit = <6>;
+		wd-refresh-limit = <6>;
+		rstb-8s-timer-disable;
+		clock-monitor-disable;
+	};
+};

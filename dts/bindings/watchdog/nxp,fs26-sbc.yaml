@@ -1,0 +1,79 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP FS26 safety system basis chip, driven as a whole: challenger watchdog (Zephyr
+  watchdog API), fail-safe configuration, FS0B release, wake sources and low-power off
+  (include/zephyr/drivers/watchdog/wdt_nxp_fs26_sbc.h). An alternative to nxp,fs26-wdog,
+  which covers only the watchdog; the two must not drive the same chip. A board describes the
+  chip as nxp,fs26-wdog; an image that wants this driver switches the node's compatible.
+
+  The properties fill the INIT_FS registers that are not the watchdog's own (DS 18.20 ff.).
+  The window and the watchdog reaction come from wdt_install_timeout().
+
+  Example:
+
+    &fs26_wdt {
+      compatible = "nxp,fs26-sbc";
+      fault-error-limit = <6>;
+      rstb-8s-timer-disable;
+      clock-monitor-disable;
+    };
+
+compatible: "nxp,fs26-sbc"
+
+include: spi-device.yaml
+
+properties:
+  type:
+    type: string
+    enum:
+      - challenger
+    description: |
+      Watchdog type. Only the challenger watchdog (ASIL D parts) is supported. Kept so the
+      board's nxp,fs26-wdog node can be switched to this compatible as it is.
+
+  int-gpios:
+    type: phandle-array
+    description: INTB. Not used by this driver (the chip is polled); allowed for the same reason.
+
+  ovuv-reaction1:
+    type: int
+    default: 0
+    description: |
+      FS_I_OVUV_SAFE_REACTION1: VPRE, VCORE, LDO1, LDO2 OV/UV reactions, two bits each (0 no
+      effect, 1 FS0B, 2 RSTB and FS0B). Which rails exist and are monitored depends on the
+      board and the chip's OTP.
+
+  ovuv-reaction2:
+    type: int
+    default: 0
+    description: FS_I_OVUV_SAFE_REACTION2 - EXT, REF, TRK1, TRK2, as ovuv-reaction1.
+
+  fault-error-limit:
+    type: int
+    default: 6
+    enum: [2, 6, 8, 12]
+    description: Fault error counter limit (FS_I_FSSM.FLT_ERR_CNT_LIMIT).
+
+  wd-error-limit:
+    type: int
+    default: 6
+    enum: [2, 4, 6, 8]
+    description: Watchdog error counter limit (FS_I_WD_CFG.WD_ERR_LIMIT).
+
+  wd-refresh-limit:
+    type: int
+    default: 6
+    enum: [1, 2, 4, 6]
+    description: Good refreshes that take one off the error counter (FS_I_WD_CFG.WD_RFR_LIMIT).
+
+  rstb-8s-timer-disable:
+    type: boolean
+    description: |
+      FS_I_FSSM.DIS8S: no deep fail-safe after RSTB held low for 8 s. A debugger holding
+      reset that long would otherwise send the chip there.
+
+  clock-monitor-disable:
+    type: boolean
+    description: FS_I_FSSM.CLK_MON_DIS.

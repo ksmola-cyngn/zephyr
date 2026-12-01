@@ -118,6 +118,8 @@ source "drivers/watchdog/Kconfig.nrfx"
 source "drivers/watchdog/Kconfig.numaker"
 source "drivers/watchdog/Kconfig.nxp_ewm"
 source "drivers/watchdog/Kconfig.nxp_fs26"
+
+source "drivers/watchdog/Kconfig.nxp_fs26_sbc"
 source "drivers/watchdog/Kconfig.nxp_s32"
 source "drivers/watchdog/Kconfig.opentitan"
 source "drivers/watchdog/Kconfig.renesas_ra"
