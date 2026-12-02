@@ -1,0 +1,38 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP LPUART as a LIN controller.
+
+  Replaces the "nxp,lpuart" compatible of an LPUART node, for example:
+
+    &lpuart4 {
+            compatible = "nxp,s32-lpuart-lin";
+            pinctrl-0 = <&lpuart4_default>;
+            pinctrl-names = "default";
+            phys = <&lin_transceiver0>;
+            status = "okay";
+    };
+
+  The receiver has to see what the node transmits (a LIN transceiver echoes the bus): the
+  driver times the header and checks its own bytes for collisions on the echo.
+
+compatible: "nxp,s32-lpuart-lin"
+
+include: [lin-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  interrupts:
+    description: Not used on native_sim, where an LPUART emulator raises the interrupt.
+
+  loopback:
+    type: boolean
+    description: |
+      Connect the transmitter to the receiver inside the LPUART (CTRL[LOOPS]); the pins are
+      not used. For testing without a bus.

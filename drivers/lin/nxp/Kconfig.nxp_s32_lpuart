@@ -1,0 +1,24 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config LIN_NXP_S32_LPUART
+	bool "NXP LPUART LIN driver"
+	default y
+	depends on DT_HAS_NXP_S32_LPUART_LIN_ENABLED
+	select PINCTRL if !ARCH_POSIX
+	select CLOCK_CONTROL
+	help
+	  LIN commander and responder on an NXP LPUART.
+
+config LIN_NXP_S32_LPUART_EMUL
+	bool "Emulated LPUART for the NXP LPUART LIN driver"
+	default y
+	depends on LIN_NXP_S32_LPUART && ARCH_POSIX
+	help
+	  Run the driver against a register-level LPUART emulator on native_sim. All emulated
+	  LPUARTs share one LIN bus (dominant bits win), except those in loopback.
+
+config LIN_NXP_S32_LPUART_EMUL_IRQ
+	int "Software interrupt line of the LPUART emulator"
+	default 30
+	depends on LIN_NXP_S32_LPUART_EMUL
