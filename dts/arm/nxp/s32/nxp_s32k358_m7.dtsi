@@ -721,7 +721,7 @@
 			clock-names = "mac", "tx", "rx", "ptp";
 			interrupts = <224 0>, <225 0>, <226 0>, <231 0>;
 			interrupt-names = "common", "tx", "rx", "safety";
-			snps,multicast-filter-bins = <64>;
+			snps,multicast-filter-bins = <256>;
 			snps,perfect-filter-entries = <3>;
 			status = "disabled";
 
