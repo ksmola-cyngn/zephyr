@@ -103,6 +103,13 @@ ZTEST(fs26_driver, test_02_setup_configures_and_closes_init_fs)
 		      "devicetree limits, SOC reset");
 	zassert_equal(fs26_emul_reg(fs26, FS26_FS_I_FSSM),
 		      FLT_ERR_CNT_LIMIT_6 | FLT_ERR_REACTION_RSTB_FS0B | CLK_MON_DIS | DIS8S);
+	/* The same words as literals, so a field misplaced in the shared header (the emulator uses
+	 * it too) shows: FS_I_WD_CFG 0x4200 is the chip's reset value; FS_I_FSSM has the fault
+	 * limit 6 at [15:14], the RSTB and FS0B reaction at [12:11] (reset value 0x50C1),
+	 * CLK_MON_DIS bit 5 and DIS8S bit 4.
+	 */
+	zassert_equal(fs26_emul_reg(fs26, FS26_FS_I_WD_CFG), 0x4200);
+	zassert_equal(fs26_emul_reg(fs26, FS26_FS_I_FSSM), 0x5030);
 	zassert_equal(counts().init_timeouts, 0);
 	zassert_equal(counts().init_writes_refused, 0);
 	zassert_equal(counts().goto_init_refused, 0);

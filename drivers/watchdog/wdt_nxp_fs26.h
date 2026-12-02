@@ -265,7 +265,7 @@
 #define WD_FS_REACTION_RSTB_FS0B             (0x2 << WD_FS_REACTION_SHIFT)
 
 /* Reflect the value of the Watchdog Refresh Counter */
-#define WD_RFR_CNT_SHIFT                     (8)
+#define WD_RFR_CNT_SHIFT                     (4)
 #define WD_RFR_CNT_MASK                      (0x7 << WD_RFR_CNT_SHIFT)
 #define WD_RFR_CNT(n)                        ((n) & (0x7 << WD_RFR_CNT_SHIFT))
 
@@ -361,7 +361,7 @@
 #define FLT_ERR_CNT_LIMIT_12                 (0x3 << FLT_ERR_CNT_LIMIT_SHIFT)
 
 /* Configure the RSTB and FS0B behavior when fault error counter ≥ intermediate value  */
-#define FLT_ERR_REACTION_SHIFT               (8)
+#define FLT_ERR_REACTION_SHIFT               (11)
 #define FLT_ERR_REACTION_MASK                (0x3 << FLT_ERR_REACTION_SHIFT)
 #define FLT_ERR_REACTION_NO_EFFECT           (0x0 << FLT_ERR_REACTION_SHIFT)
 #define FLT_ERR_REACTION_FS0B                (0x1 << FLT_ERR_REACTION_SHIFT)
