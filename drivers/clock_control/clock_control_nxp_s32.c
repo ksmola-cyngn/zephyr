@@ -24,7 +24,11 @@ LOG_MODULE_REGISTER(clock_control_nxp_s32, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 BUILD_ASSERT(CLOCK_IP_GET_FREQUENCY_API == STD_ON,
 	     "Clock Get Frequency API must be enabled");
 
+#if DT_NODE_EXISTS(DT_NODELABEL(emac0))
 #define NXP_S32_EMAC_NODE DT_NODELABEL(emac0)
+#else
+#define NXP_S32_EMAC_NODE DT_NODELABEL(gmac0)
+#endif
 
 /*
  * The EMAC RX/TX/TS source muxes have to be attached before the MAC leaves
@@ -32,7 +36,32 @@ BUILD_ASSERT(CLOCK_IP_GET_FREQUENCY_API == STD_ON,
  * interface selected in devicetree. Only set them up on SoCs that have an EMAC
  * and only when it is actually enabled.
  */
-#if defined(CLOCK_IP_HAS_EMAC_RX_CLK) && DT_NODE_HAS_STATUS_OKAY(NXP_S32_EMAC_NODE)
+/*
+ * The clock names differ: S32K344 and its kin call the MAC EMAC, with a separate mux and gate
+ * per domain; S32K358 calls it GMAC and names mux and gate alike. Same MC_CGM muxes 7 to 9.
+ */
+#if defined(CLOCK_IP_HAS_EMAC_RX_CLK)
+#define NXP_S32_EMAC_RX_MUX  EMAC_RX_CLK
+#define NXP_S32_EMAC_RX_GATE EMAC0_RX_CLK
+#define NXP_S32_EMAC_TX_MUX  EMAC_TX_CLK
+#define NXP_S32_EMAC_TX_GATE EMAC0_TX_CLK
+#define NXP_S32_EMAC_TS_MUX  EMAC_TS_CLK
+#define NXP_S32_EMAC_TS_GATE EMAC0_TS_CLK
+#define NXP_S32_EMAC_TX_PAD  EMAC_MII_RMII_TX_CLK
+#define NXP_S32_EMAC_RX_PAD  EMAC_MII_RX_CLK
+#elif defined(CLOCK_IP_HAS_GMAC0_RX_CLK) && defined(CONFIG_ETH_NXP_DWC_ETHER_QOS)
+/* Only for the generic DWC driver: eth_nxp_s32_gmac applies a whole clock config itself. */
+#define NXP_S32_EMAC_RX_MUX  GMAC0_RX_CLK
+#define NXP_S32_EMAC_RX_GATE GMAC0_RX_CLK
+#define NXP_S32_EMAC_TX_MUX  GMAC0_TX_CLK
+#define NXP_S32_EMAC_TX_GATE GMAC0_TX_CLK
+#define NXP_S32_EMAC_TS_MUX  GMAC_TS_CLK
+#define NXP_S32_EMAC_TS_GATE GMAC_TS_CLK
+#define NXP_S32_EMAC_TX_PAD  GMAC0_MII_RMII_TX_CLK
+#define NXP_S32_EMAC_RX_PAD  GMAC0_MII_RX_CLK
+#endif
+
+#if defined(NXP_S32_EMAC_RX_MUX) && DT_NODE_HAS_STATUS_OKAY(NXP_S32_EMAC_NODE)
 #define NXP_S32_HAS_EMAC 1
 
 /*
@@ -50,7 +79,7 @@ BUILD_ASSERT(CLOCK_IP_GET_FREQUENCY_API == STD_ON,
  */
 #define NXP_S32_EMAC_TXPAD_CLK_HZ NXP_S32_EMAC_RMII_REF_CLK_HZ
 #define NXP_S32_EMAC_RXPAD_CLK_HZ 0U
-#define NXP_S32_EMAC_RX_SRC       EMAC_MII_RMII_TX_CLK
+#define NXP_S32_EMAC_RX_SRC       NXP_S32_EMAC_TX_PAD
 #define NXP_S32_EMAC_CLK_DIV      2U
 #elif DT_ENUM_HAS_VALUE(NXP_S32_EMAC_NODE, phy_connection_type, mii)
 /*
@@ -59,7 +88,7 @@ BUILD_ASSERT(CLOCK_IP_GET_FREQUENCY_API == STD_ON,
  */
 #define NXP_S32_EMAC_TXPAD_CLK_HZ NXP_S32_EMAC_MII_CLK_HZ
 #define NXP_S32_EMAC_RXPAD_CLK_HZ NXP_S32_EMAC_MII_CLK_HZ
-#define NXP_S32_EMAC_RX_SRC       EMAC_MII_RX_CLK
+#define NXP_S32_EMAC_RX_SRC       NXP_S32_EMAC_RX_PAD
 #define NXP_S32_EMAC_CLK_DIV      1U
 #else
 #error "Unsupported PHY connection type for the S32 Ethernet MAC"
@@ -95,17 +124,17 @@ struct nxp_s32_emac_clk {
 
 static const struct nxp_s32_emac_clk nxp_s32_emac_clks[] = {
 	{
-		.gate = EMAC0_RX_CLK,
-		.selector = {{.Name = EMAC_RX_CLK, .Value = NXP_S32_EMAC_RX_SRC}},
-		.divider = {{.Name = EMAC_RX_CLK, .Value = NXP_S32_EMAC_CLK_DIV}},
+		.gate = NXP_S32_EMAC_RX_GATE,
+		.selector = {{.Name = NXP_S32_EMAC_RX_MUX, .Value = NXP_S32_EMAC_RX_SRC}},
+		.divider = {{.Name = NXP_S32_EMAC_RX_MUX, .Value = NXP_S32_EMAC_CLK_DIV}},
 		.csc = &IP_MC_CGM->MUX_7_CSC,
 		.css = &IP_MC_CGM->MUX_7_CSS,
 	},
 	/* The transmit clock always comes off the same pad, in either mode. */
 	{
-		.gate = EMAC0_TX_CLK,
-		.selector = {{.Name = EMAC_TX_CLK, .Value = EMAC_MII_RMII_TX_CLK}},
-		.divider = {{.Name = EMAC_TX_CLK, .Value = NXP_S32_EMAC_CLK_DIV}},
+		.gate = NXP_S32_EMAC_TX_GATE,
+		.selector = {{.Name = NXP_S32_EMAC_TX_MUX, .Value = NXP_S32_EMAC_TX_PAD}},
+		.divider = {{.Name = NXP_S32_EMAC_TX_MUX, .Value = NXP_S32_EMAC_CLK_DIV}},
 		.csc = &IP_MC_CGM->MUX_8_CSC,
 		.css = &IP_MC_CGM->MUX_8_CSS,
 	},
@@ -117,9 +146,9 @@ static const struct nxp_s32_emac_clk nxp_s32_emac_clks[] = {
 	 * more, which the PHY clocks cannot provide.
 	 */
 	{
-		.gate = EMAC0_TS_CLK,
-		.selector = {{.Name = EMAC_TS_CLK, .Value = PLL_PHI0_CLK}},
-		.divider = {{.Name = EMAC_TS_CLK, .Value = 1U}},
+		.gate = NXP_S32_EMAC_TS_GATE,
+		.selector = {{.Name = NXP_S32_EMAC_TS_MUX, .Value = PLL_PHI0_CLK}},
+		.divider = {{.Name = NXP_S32_EMAC_TS_MUX, .Value = 1U}},
 		.csc = &IP_MC_CGM->MUX_9_CSC,
 		.css = &IP_MC_CGM->MUX_9_CSS,
 	},
@@ -127,8 +156,8 @@ static const struct nxp_s32_emac_clk nxp_s32_emac_clks[] = {
 
 /* Tell the HAL what the PHY drives into the pads; software state only. */
 static const Clock_Ip_ExtClkConfigType nxp_s32_emac_ext_clks[] = {
-	{.Name = EMAC_MII_RX_CLK, .Value = NXP_S32_EMAC_RXPAD_CLK_HZ},
-	{.Name = EMAC_MII_RMII_TX_CLK, .Value = NXP_S32_EMAC_TXPAD_CLK_HZ},
+	{.Name = NXP_S32_EMAC_RX_PAD, .Value = NXP_S32_EMAC_RXPAD_CLK_HZ},
+	{.Name = NXP_S32_EMAC_TX_PAD, .Value = NXP_S32_EMAC_TXPAD_CLK_HZ},
 };
 
 /*
