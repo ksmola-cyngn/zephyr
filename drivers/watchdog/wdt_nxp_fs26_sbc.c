@@ -296,7 +296,13 @@ static int wait_state(const struct device *dev, uint8_t want, int timeout_ms)
 	return -ETIMEDOUT;
 }
 
-/** Back to INIT_FS from any later state (DS 22.4: GOTO_INIT right after a good refresh). */
+/**
+ * Back to INIT_FS from any later state. The chip takes GOTO_INIT after a good refresh (DS
+ * 22.4), which the last one normally was - the previous image's, if this boot has not
+ * refreshed yet. A refresh first would land blind in that image's window, often in its closed
+ * part, and count as bad: so GOTO_INIT straight away, as NXP's driver does, and a refresh and
+ * a second try only if it was refused.
+ */
 static int goto_init(const struct device *dev)
 {
 	uint16_t s;
@@ -307,6 +313,13 @@ static int goto_init(const struct device *dev)
 	}
 	if ((s & FS_STATES_MASK) == FS_STATES_INIT_FS) {
 		return 0;
+	}
+	rc = wr(dev, FS26_FS_SAFE_IOS_1, FS_GOTO_INIT);
+	if (rc == 0) {
+		rc = wait_state(dev, FS_STATES_INIT_FS, INIT_FS_CLOSE_TIMEOUT_MS);
+	}
+	if (rc != -ETIMEDOUT) {
+		return rc;
 	}
 	(void)wd_refresh(dev);
 	rc = wr(dev, FS26_FS_SAFE_IOS_1, FS_GOTO_INIT);

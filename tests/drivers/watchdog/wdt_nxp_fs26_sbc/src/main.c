@@ -279,11 +279,15 @@ ZTEST(fs26_driver, test_09_disable_and_set_up_again)
 	struct wdt_timeout_cfg c = window(32, 64, WDT_FLAG_RESET_NONE);
 	struct fs26_emul_counts before = counts();
 
-	k_msleep(5); /* right after a refresh: GOTO_INIT has to wait for the open window */
+	/* Right after a refresh, in the closed part: GOTO_INIT needs no refresh of its own (one
+	 * there would be bad), only the one that closes INIT_FS.
+	 */
+	k_msleep(5);
 	zassert_ok(wdt_disable(dev));
 	zassert_equal(fs26_emul_window_ms(fs26), 0);
 	zassert_equal(counts().bad_timing, before.bad_timing);
 	zassert_equal(counts().goto_init_refused, before.goto_init_refused);
+	zassert_equal(counts().good_refreshes - before.good_refreshes, 1, "closing refresh only");
 
 	/* A different window and reaction after a disable. */
 	zassert_ok(wdt_install_timeout(dev, &c));
@@ -295,6 +299,27 @@ ZTEST(fs26_driver, test_09_disable_and_set_up_again)
 		k_msleep(48);
 		zassert_ok(wdt_feed(dev, 0));
 	}
+	zassert_equal(counts().bad_timing, before.bad_timing);
+	zassert_equal(counts().rstb_events, before.rstb_events);
+}
+
+ZTEST(fs26_driver, test_10_goto_init_refused_after_a_bad_refresh)
+{
+	/* The chip refuses GOTO_INIT after a bad refresh: one good refresh, and the second try. */
+	struct wdt_timeout_cfg c = window(128, 256, WDT_FLAG_RESET_SOC);
+	struct fs26_emul_counts before;
+
+	zassert_ok(wdt_disable(dev));
+	zassert_ok(wdt_install_timeout(dev, &c));
+	zassert_ok(wdt_setup(dev, 0));
+	k_msleep(150);
+	fs26_emul_corrupt_next_answer(fs26);
+	zassert_equal(wdt_feed(dev, 0), -EIO);
+
+	before = counts();
+	zassert_ok(wdt_disable(dev));
+	zassert_equal(fs26_emul_window_ms(fs26), 0);
+	zassert_equal(counts().goto_init_refused - before.goto_init_refused, 1);
 	zassert_equal(counts().bad_timing, before.bad_timing);
 	zassert_equal(counts().rstb_events, before.rstb_events);
 }
