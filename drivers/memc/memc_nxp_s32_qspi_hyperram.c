@@ -64,6 +64,58 @@ static void hyperram_lut_seq(uint8_t instance, uint8_t seq, uint8_t command, uin
 			  FEATURE_QSPI_LUT_SEQUENCE_SIZE);
 }
 
+/*
+ * Sub-word writes. The QuadSPI masks a single byte or halfword AHB write correctly (RWDS), but
+ * when another write follows close behind at a continuing address it queues both into one
+ * HyperBus transaction and never completes it: the AHB transfer gets no response, FR[AITEF]
+ * is set and the core takes an imprecise bus fault. Measured on an FRDM-A-S32K358 with the
+ * data cache off: two consecutive byte stores, a halfword followed by the next byte, and bytes
+ * three apart all fault; single byte, halfword and word stores do not. memset(), memcpy() and
+ * structure copies produce exactly these sequences, so the window is only usable through a
+ * write-back data cache, which sends whole 32-byte lines. Refuse anything else rather than let
+ * the first byte store hang the system.
+ */
+
+/* Is @p addr write-back cacheable for the core (normal memory, C=1, B=1)? */
+static bool hyperram_write_back(uintptr_t addr)
+{
+	uint32_t rasr = 0U;
+	bool mapped = false;
+
+	if ((SCB->CCR & SCB_CCR_DC_Msk) == 0U) {
+		return false;
+	}
+	if ((MPU->CTRL & MPU_CTRL_ENABLE_Msk) != 0U) {
+		uint32_t regions = (MPU->TYPE & MPU_TYPE_DREGION_Msk) >> MPU_TYPE_DREGION_Pos;
+
+		/* The highest-numbered enabled region containing the address wins */
+		for (uint32_t i = 0U; i < regions; i++) {
+			uint32_t base;
+			uint32_t size;
+			uint32_t r;
+
+			MPU->RNR = i;
+			r = MPU->RASR;
+			if ((r & MPU_RASR_ENABLE_Msk) == 0U) {
+				continue;
+			}
+			base = MPU->RBAR & MPU_RBAR_ADDR_Msk;
+			size = 2UL << ((r & MPU_RASR_SIZE_Msk) >> MPU_RASR_SIZE_Pos);
+			if ((size != 0U) && ((addr - base) < size)) {
+				rasr = r;
+				mapped = true;
+			}
+		}
+	}
+	if (!mapped) {
+		/* Default memory map: 0x60000000-0x7FFFFFFF is write-back, write-allocate RAM */
+		return (addr >= 0x60000000UL) && (addr < 0x80000000UL);
+	}
+	/* TEX 000 or 001 with C and B set: write-back */
+	return ((rasr & MPU_RASR_C_Msk) != 0U) && ((rasr & MPU_RASR_B_Msk) != 0U) &&
+	       (((rasr & MPU_RASR_TEX_Msk) >> MPU_RASR_TEX_Pos) <= 1U);
+}
+
 static int memc_nxp_s32_qspi_hyperram_init(const struct device *dev)
 {
 	const struct memc_nxp_s32_qspi_hyperram_config *cfg = dev->config;
@@ -75,6 +127,12 @@ static int memc_nxp_s32_qspi_hyperram_init(const struct device *dev)
 		return -ENODEV;
 	}
 	instance = memc_nxp_s32_qspi_get_instance(cfg->controller);
+
+	if (!hyperram_write_back(qspi_amba_base[instance])) {
+		LOG_ERR("HyperRAM window not write-back cacheable: byte and halfword stores would "
+			"hang the QuadSPI. Needs CONFIG_DCACHE and a write-back MPU region.");
+		return -ENOTSUP;
+	}
 
 	/* Data size comes from the IP or AHB transfer */
 	hyperram_lut_seq(instance, HYPERRAM_SEQ_READ, HYPERBUS_READ_MEM, cfg->read_dummy,

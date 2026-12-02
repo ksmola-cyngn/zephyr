@@ -18,6 +18,11 @@ config MEMC_NXP_S32_QSPI_HYPERRAM
 	  HyperRAM on the NXP S32 QSPI controller, mapped as memory through the
 	  controller's AHB window for reads and writes.
 
+	  Byte and halfword stores reach the window only intact through a
+	  write-back data cache: the QuadSPI hangs when sub-word AHB writes follow
+	  each other. The driver refuses to start without CONFIG_DCACHE and a
+	  write-back MPU mapping of the window.
+
 config MEMC_NXP_S32_QSPI_HYPERRAM_INIT_PRIORITY
 	int "NXP S32 QSPI HyperRAM initialization priority"
 	default 81 if MSPI
