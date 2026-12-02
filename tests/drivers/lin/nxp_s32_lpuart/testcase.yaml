@@ -1,0 +1,9 @@
+tests:
+  drivers.lin.nxp_s32_lpuart.emul:
+    tags:
+      - lin
+      - drivers
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim

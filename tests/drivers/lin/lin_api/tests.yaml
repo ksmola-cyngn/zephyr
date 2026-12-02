@@ -2,8 +2,13 @@ common:
   tags:
     - lin
     - drivers
-  depends_on: lin
 tests:
   drivers.lin.api:
+    depends_on: lin
     integration_platforms:
       - ek_ra8m1/r7fa8m1ahecbd
+  drivers.lin.api.nxp_lpuart_emul:
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim

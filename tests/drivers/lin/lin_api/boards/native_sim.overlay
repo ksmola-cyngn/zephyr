@@ -1,0 +1,41 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Two emulated NXP LPUARTs on one LIN bus (CONFIG_LIN_NXP_S32_LPUART_EMUL). */
+
+/ {
+	aliases {
+		commander = &lin0;
+		responder = &lin1;
+	};
+
+	lin_clk: lin-clk {
+		compatible = "fixed-clock";
+		clock-frequency = <40000000>;
+		#clock-cells = <0>;
+	};
+
+	lin-emul {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		lin0: lin@40338000 {
+			compatible = "nxp,s32-lpuart-lin";
+			reg = <0x40338000 0x4000>;
+			clocks = <&lin_clk>;
+			status = "okay";
+		};
+
+		lin1: lin@4033c000 {
+			compatible = "nxp,s32-lpuart-lin";
+			reg = <0x4033c000 0x4000>;
+			clocks = <&lin_clk>;
+			status = "okay";
+		};
+	};
+};
