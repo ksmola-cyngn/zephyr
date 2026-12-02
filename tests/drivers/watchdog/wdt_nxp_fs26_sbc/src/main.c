@@ -25,6 +25,9 @@
 #define NODE           DT_NODELABEL(fs26_wdt)
 #define M_STATUS_WK2_S BIT(11)
 
+/* With keep-fail-safe-config the fs26_keep suite (keep.c) runs instead. */
+#if !DT_PROP(NODE, keep_fail_safe_config)
+
 static const struct device *const dev = DEVICE_DT_GET(NODE);
 static const struct emul *fs26 = EMUL_DT_GET(NODE);
 
@@ -325,3 +328,5 @@ ZTEST(fs26_driver, test_10_goto_init_refused_after_a_bad_refresh)
 }
 
 ZTEST_SUITE(fs26_driver, NULL, NULL, NULL, NULL, NULL);
+
+#endif /* !keep-fail-safe-config */

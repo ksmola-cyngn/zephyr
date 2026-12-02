@@ -83,6 +83,7 @@ struct fs26_sbc_config {
 	uint16_t ovuv_reaction2;
 	uint16_t wd_limits; /* FS_I_WD_CFG without the reaction */
 	uint16_t fssm;      /* FS_I_FSSM */
+	bool keep_fail_safe_config;
 };
 
 struct fs26_sbc_data {
@@ -335,11 +336,14 @@ static int configure(const struct device *dev, uint16_t wdw, uint32_t period_ms,
 	int rc = 0;
 
 	/* FS_DIAG_SAFETY1 is left alone: what it holds is the boot's record (clear_boot_flags). */
-	rc |= wr_pair(dev, FS26_FS_I_OVUV_SAFE_REACTION1, cfg->ovuv_reaction1);
-	rc |= wr_pair(dev, FS26_FS_I_OVUV_SAFE_REACTION2, cfg->ovuv_reaction2);
-	rc |= wr_pair(dev, FS26_FS_I_WD_CFG, cfg->wd_limits | d->wd_reaction);
+	if (!cfg->keep_fail_safe_config) {
+		rc |= wr_pair(dev, FS26_FS_I_OVUV_SAFE_REACTION1, cfg->ovuv_reaction1);
+		rc |= wr_pair(dev, FS26_FS_I_OVUV_SAFE_REACTION2, cfg->ovuv_reaction2);
+		rc |= wr_pair(dev, FS26_FS_I_WD_CFG, cfg->wd_limits | d->wd_reaction);
+		rc |= wr_pair(dev, FS26_FS_I_FSSM, cfg->fssm);
+	}
+	/* What the board wires to the FCCU inputs, not a reaction: always set. */
 	rc |= wr_pair(dev, FS26_FS_I_SAFE_INPUTS, I_SAFE_INPUTS);
-	rc |= wr_pair(dev, FS26_FS_I_FSSM, cfg->fssm);
 	rc |= wr_pair(dev, FS26_FS_WDW_DURATION, wdw);
 	/* Fail-safe interrupts: bad refreshes only. Main side: none. */
 	rc |= wr(dev, FS26_FS_INTB_MASK, (uint16_t)~BAD_WD_M);
@@ -789,6 +793,7 @@ static int fs26_sbc_init(const struct device *dev)
 			FLT_ERR_REACTION_RSTB_FS0B |                                               \
 			(DT_INST_PROP(inst, clock_monitor_disable) ? CLK_MON_DIS : 0) |            \
 			(DT_INST_PROP(inst, rstb_8s_timer_disable) ? DIS8S : 0),                   \
+		.keep_fail_safe_config = DT_INST_PROP(inst, keep_fail_safe_config),                \
 	};                                                                                         \
 	static struct fs26_sbc_data fs26_sbc_data_##inst;                                          \
 	DEVICE_DT_INST_DEFINE(inst, fs26_sbc_init, NULL, &fs26_sbc_data_##inst,                    \

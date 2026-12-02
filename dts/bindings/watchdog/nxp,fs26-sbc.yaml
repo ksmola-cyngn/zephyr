@@ -77,3 +77,12 @@ properties:
   clock-monitor-disable:
     type: boolean
     description: FS_I_FSSM.CLK_MON_DIS.
+
+  keep-fail-safe-config:
+    type: boolean
+    description: |
+      Leave FS_I_OVUV_SAFE_REACTION1/2, FS_I_WD_CFG and FS_I_FSSM as the chip holds them:
+      its reset values after power-on or an FS26 reset, or what the image before this one
+      wrote. The properties above that fill them are then ignored, and so is the reaction
+      asked for in wdt_install_timeout(). For a boot loader that only parks the watchdog
+      (wdt_disable()) and leaves the fail-safe configuration to the application.

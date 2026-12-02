@@ -18,3 +18,13 @@ tests:
     tags:
       - drivers
       - watchdog
+  drivers.watchdog.nxp_fs26_sbc.keep_fail_safe_config:
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=keep.overlay
+    tags:
+      - drivers
+      - watchdog

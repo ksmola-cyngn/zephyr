@@ -1,0 +1,15 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Values that differ from the emulator's, which the driver must not write.
+ */
+
+&fs26_wdt {
+	keep-fail-safe-config;
+	ovuv-reaction1 = <0x9999>;
+	ovuv-reaction2 = <0x9999>;
+	fault-error-limit = <12>;
+	wd-error-limit = <2>;
+};
