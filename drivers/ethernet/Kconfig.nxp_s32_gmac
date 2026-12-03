@@ -3,7 +3,7 @@
 
 menuconfig ETH_NXP_S32_GMAC
 	bool "NXP S32 GMAC driver"
-	default y if !PTP_CLOCK
+	default y
 	depends on DT_HAS_NXP_S32_GMAC_ENABLED
 	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT
 	select PINCTRL
@@ -94,5 +94,17 @@ config ETH_NXP_S32_MULTICAST_FILTER
 	  content of the hash table. Only multicast with the computed hash set
 	  in the multicast table will be received and all other multicast is
 	  dropped by the MAC. If disabled, all multicast is received by the MAC.
+
+config PTP_CLOCK_NXP_S32_GMAC
+	bool "PTP clock"
+	default y
+	depends on PTP_CLOCK
+	depends on DT_HAS_SNPS_DWMAC_PTP_CLOCK_ENABLED
+	select NET_L2_PTP_TIMESTAMPING if NET_L2_ETHERNET
+	help
+	  The MAC's system time as a PTP clock, set and corrected through the
+	  RTD (Gmac_Ip_InitSysTime, Gmac_Ip_SetSysTimeCorr,
+	  Gmac_Ip_SetRateRatioCorr), and hardware timestamps on received
+	  frames and on transmitted frames that ask for one (gPTP).
 
 endif # ETH_NXP_S32_GMAC

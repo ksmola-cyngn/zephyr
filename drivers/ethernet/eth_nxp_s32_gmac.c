@@ -16,6 +16,11 @@ LOG_MODULE_REGISTER(nxp_s32_eth, CONFIG_ETHERNET_LOG_LEVEL);
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/net/phy.h>
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+#include <zephyr/drivers/clock_control.h>
+#include <zephyr/drivers/ptp_clock.h>
+#include <zephyr/net/ptp_time.h>
+#endif
 #include <ethernet/eth_stats.h>
 #include <soc.h>
 
@@ -47,6 +52,9 @@ struct eth_nxp_s32_config {
 
 	const Gmac_CtrlConfigType ctrl_cfg;
 	GMAC_Type *base;
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+	const struct device *ptp_clock;
+#endif
 };
 
 struct eth_nxp_s32_data {
@@ -59,6 +67,13 @@ struct eth_nxp_s32_data {
 	uint8_t *tx_inflight[CONFIG_ETH_NXP_S32_TX_RING_LEN];
 	uint16_t tx_inflight_head;
 	uint16_t tx_inflight_count;
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+	/* Frames waiting for their Tx timestamp, by tx_inflight slot */
+	struct net_pkt *tx_ts_pkt[CONFIG_ETH_NXP_S32_TX_RING_LEN];
+	uint16_t tx_ts_pending;
+	struct k_work tx_ts_work;
+	const struct device *dev;
+#endif
 	struct k_thread rx_thread;
 
 	K_KERNEL_STACK_MEMBER(rx_thread_stack, CONFIG_ETH_NXP_S32_RX_THREAD_STACK_SIZE);
@@ -165,6 +180,195 @@ static int select_phy_interface(Gmac_Ip_MiiModeType mode)
 #error "SoC not supported"
 #endif /* CONFIG_SOC_SERIES_S32K3 */
 
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+/*
+ * PTP clock: the MAC's system time, kept through the RTD. Fine update mode: each tick of the
+ * timestamp clock adds the addend to a 32-bit accumulator, and every overflow adds SSINC ns.
+ * Gmac_Ip_SetRateRatioCorr() sets the addend to 2^32 / ratio, so with SSINC one ns above the
+ * timestamp clock period the nominal ratio is a little over 1 and leaves room both ways.
+ */
+struct eth_nxp_s32_ptp_config {
+	const struct device *eth_dev;
+	const struct device *clock_dev;
+	clock_control_subsys_t clock_subsys;
+};
+
+struct eth_nxp_s32_ptp_data {
+	struct k_mutex lock;
+	uint8_t ssinc;
+	double nominal_ratio; /* Gmac_Ip_SetRateRatioCorr() argument at the nominal rate */
+	double rate;          /* last rate_adjust() ratio */
+};
+
+static uint8_t eth_nxp_s32_ptp_instance(const struct device *ptp)
+{
+	const struct eth_nxp_s32_ptp_config *pcfg = ptp->config;
+	const struct eth_nxp_s32_config *cfg = pcfg->eth_dev->config;
+
+	return cfg->instance;
+}
+
+static int eth_nxp_s32_ptp_start(const struct device *ptp, const Gmac_Ip_TimestampType *t)
+{
+	struct eth_nxp_s32_ptp_data *data = ptp->data;
+	uint8_t inst = eth_nxp_s32_ptp_instance(ptp);
+	Gmac_Ip_TimestampType start = *t;
+	const Gmac_Ip_SysTimeConfigType st = {
+		.SubSecondInc = data->ssinc,
+		.SubNanoSecondsInc = 0U,
+		.InitialTimestamp = &start,
+	};
+
+	/* Coarse mode, time loaded; TSINIT clears within a few timestamp clock cycles */
+	Gmac_Ip_InitSysTime(inst, &st);
+	k_busy_wait(1);
+
+	if (Gmac_Ip_SetRateRatioCorr(inst, data->nominal_ratio / data->rate) !=
+	    GMAC_STATUS_SUCCESS) {
+		return -EIO;
+	}
+	return 0;
+}
+
+static int eth_nxp_s32_ptp_set(const struct device *ptp, struct net_ptp_time *tm)
+{
+	struct eth_nxp_s32_ptp_data *data = ptp->data;
+	const Gmac_Ip_TimestampType t = {
+		.nanoseconds = tm->nanosecond,
+		.seconds = (uint32_t)tm->second,
+		.secondsHi = (uint16_t)(tm->second >> 32),
+	};
+	int ret;
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+	ret = eth_nxp_s32_ptp_start(ptp, &t);
+	k_mutex_unlock(&data->lock);
+	return ret;
+}
+
+static int eth_nxp_s32_ptp_get(const struct device *ptp, struct net_ptp_time *tm)
+{
+	uint8_t inst = eth_nxp_s32_ptp_instance(ptp);
+	Gmac_Ip_TimestampType a;
+	Gmac_Ip_TimestampType b;
+
+	/* Gmac_Ip_GetSysTime() reads seconds before nanoseconds: retry across a rollover */
+	do {
+		Gmac_Ip_GetSysTime(inst, &a);
+		Gmac_Ip_GetSysTime(inst, &b);
+	} while ((a.seconds != b.seconds) || (a.secondsHi != b.secondsHi));
+
+	tm->second = ((uint64_t)b.secondsHi << 32) | b.seconds;
+	tm->nanosecond = b.nanoseconds;
+	return 0;
+}
+
+static int eth_nxp_s32_ptp_adjust(const struct device *ptp, int increment)
+{
+	struct eth_nxp_s32_ptp_data *data = ptp->data;
+	uint32_t ns = (increment < 0) ? (uint32_t)(-(int64_t)increment) : (uint32_t)increment;
+	Gmac_Ip_StatusType status;
+
+	if (ns >= NSEC_PER_SEC) {
+		return -EINVAL;
+	}
+	if (ns == 0U) {
+		return 0;
+	}
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+	status = Gmac_Ip_SetSysTimeCorr(eth_nxp_s32_ptp_instance(ptp),
+				       (increment < 0) ? GMAC_SYS_TIME_CORR_NEGATIVE
+						       : GMAC_SYS_TIME_CORR_POSITIVE,
+				       0U, ns);
+	k_mutex_unlock(&data->lock);
+
+	return (status == GMAC_STATUS_SUCCESS) ? 0 : -EIO;
+}
+
+static int eth_nxp_s32_ptp_rate_adjust(const struct device *ptp, double ratio)
+{
+	struct eth_nxp_s32_ptp_data *data = ptp->data;
+	Gmac_Ip_StatusType status;
+
+	/* The addend (2^32 / argument) has to stay below 2^32 */
+	if ((ratio <= 0.0) || (data->nominal_ratio / ratio <= 1.0)) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+	status = Gmac_Ip_SetRateRatioCorr(eth_nxp_s32_ptp_instance(ptp),
+					  data->nominal_ratio / ratio);
+	if (status == GMAC_STATUS_SUCCESS) {
+		data->rate = ratio;
+	}
+	k_mutex_unlock(&data->lock);
+
+	return (status == GMAC_STATUS_SUCCESS) ? 0 : -EIO;
+}
+
+static DEVICE_API(ptp_clock, eth_nxp_s32_ptp_api) = {
+	.set = eth_nxp_s32_ptp_set,
+	.get = eth_nxp_s32_ptp_get,
+	.adjust = eth_nxp_s32_ptp_adjust,
+	.rate_adjust = eth_nxp_s32_ptp_rate_adjust,
+};
+
+/* After Gmac_Ip_Init(): the timestamp clock runs from the Ethernet clock configuration. */
+static int eth_nxp_s32_ptp_init(const struct device *ptp)
+{
+	const struct eth_nxp_s32_ptp_config *pcfg = ptp->config;
+	struct eth_nxp_s32_ptp_data *data = ptp->data;
+	const Gmac_Ip_TimestampType zero = {0};
+	uint32_t hz;
+	uint32_t ssinc;
+	int ret;
+
+	k_mutex_init(&data->lock);
+
+	ret = clock_control_get_rate(pcfg->clock_dev, pcfg->clock_subsys, &hz);
+	if ((ret != 0) || (hz == 0U)) {
+		LOG_ERR("No timestamp clock rate (%d)", ret);
+		return -ENODEV;
+	}
+
+	ssinc = DIV_ROUND_UP(NSEC_PER_SEC, hz) + 1U;
+	if (ssinc > UINT8_MAX) {
+		LOG_ERR("Timestamp clock %u Hz too slow", hz);
+		return -ENOTSUP;
+	}
+	data->ssinc = (uint8_t)ssinc;
+	data->nominal_ratio = ((double)hz * (double)ssinc) / (double)NSEC_PER_SEC;
+	data->rate = 1.0;
+
+	ret = eth_nxp_s32_ptp_start(ptp, &zero);
+	LOG_INF("PTP clock: timestamp clock %u Hz, %u ns per overflow", hz, ssinc);
+	return ret;
+}
+
+static const struct device *eth_nxp_s32_get_ptp_clock(const struct device *dev,
+						      struct net_if *iface __unused)
+{
+	const struct eth_nxp_s32_config *cfg = dev->config;
+
+	return cfg->ptp_clock;
+}
+#endif /* CONFIG_PTP_CLOCK_NXP_S32_GMAC */
+
+static void eth_nxp_s32_tx_reclaim(const struct device *dev);
+
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+/* A timestamped frame went out: hand its timestamp up now, not at the next send. */
+static void eth_nxp_s32_tx_ts_work(struct k_work *work)
+{
+	struct eth_nxp_s32_data *ctx = CONTAINER_OF(work, struct eth_nxp_s32_data, tx_ts_work);
+
+	k_mutex_lock(&ctx->tx_mutex, K_FOREVER);
+	eth_nxp_s32_tx_reclaim(ctx->dev);
+	k_mutex_unlock(&ctx->tx_mutex);
+}
+#endif
+
 static int eth_nxp_s32_init(const struct device *dev)
 {
 	const struct eth_nxp_s32_config *cfg = dev->config;
@@ -207,6 +411,17 @@ static int eth_nxp_s32_init(const struct device *dev)
 	k_sem_init(&ctx->rx_sem, 0, 1);
 	k_sem_init(&ctx->tx_sem, 0, 1);
 	k_mutex_init(&ctx->tx_mutex);
+
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+	ctx->dev = dev;
+	k_work_init(&ctx->tx_ts_work, eth_nxp_s32_tx_ts_work);
+	if (cfg->ptp_clock != NULL) {
+		err = eth_nxp_s32_ptp_init(cfg->ptp_clock);
+		if (err != 0) {
+			return err;
+		}
+	}
+#endif
 
 	k_thread_create(&ctx->rx_thread, ctx->rx_thread_stack,
 			K_KERNEL_STACK_SIZEOF(ctx->rx_thread_stack),
@@ -317,6 +532,23 @@ static void eth_nxp_s32_tx_reclaim(const struct device *dev)
 			LOG_ERR("Tx frame has errors (error mask 0x%X)", tx_info.ErrMask);
 		}
 
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+		struct net_pkt *ts_pkt = ctx->tx_ts_pkt[ctx->tx_inflight_head];
+
+		if (ts_pkt != NULL) {
+			ctx->tx_ts_pkt[ctx->tx_inflight_head] = NULL;
+			ctx->tx_ts_pending--;
+			if ((status == GMAC_STATUS_SUCCESS) && (tx_info.ErrMask == 0U)) {
+				ts_pkt->timestamp.second =
+					((uint64_t)tx_info.Timestamp.secondsHi << 32) |
+					tx_info.Timestamp.seconds;
+				ts_pkt->timestamp.nanosecond = tx_info.Timestamp.nanoseconds;
+				net_if_add_tx_timestamp(ts_pkt);
+			}
+			net_pkt_unref(ts_pkt);
+		}
+#endif
+
 		ctx->tx_inflight_head = (ctx->tx_inflight_head + 1U) % CONFIG_ETH_NXP_S32_TX_RING_LEN;
 		ctx->tx_inflight_count--;
 	}
@@ -382,6 +614,14 @@ static int eth_nxp_s32_tx(const struct device *dev, struct net_pkt *pkt)
 
 	ctx->tx_inflight[(ctx->tx_inflight_head + ctx->tx_inflight_count) %
 			 CONFIG_ETH_NXP_S32_TX_RING_LEN] = buf.Data;
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+	/* The RTD timestamps every frame; keep the ones the stack asked about */
+	if (net_pkt_is_tx_timestamping(pkt)) {
+		ctx->tx_ts_pkt[(ctx->tx_inflight_head + ctx->tx_inflight_count) %
+			       CONFIG_ETH_NXP_S32_TX_RING_LEN] = net_pkt_ref(pkt);
+		ctx->tx_ts_pending++;
+	}
+#endif
 	ctx->tx_inflight_count++;
 
 error:
@@ -412,6 +652,13 @@ static struct net_pkt *eth_nxp_s32_get_pkt(const struct device *dev,
 		pkt = NULL;
 		goto exit;
 	}
+
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+	pkt->timestamp.second = ((uint64_t)rx_info->Timestamp.secondsHi << 32) |
+				rx_info->Timestamp.seconds;
+	pkt->timestamp.nanosecond = rx_info->Timestamp.nanoseconds;
+	net_pkt_set_rx_timestamping(pkt, true);
+#endif
 
 exit:
 	if (!pkt) {
@@ -583,6 +830,9 @@ static const struct ethernet_api eth_api = {
 	.stop = eth_nxp_s32_stop,
 	.send = eth_nxp_s32_tx,
 	.set_config = eth_nxp_s32_set_config,
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+	.get_ptp_clock = eth_nxp_s32_get_ptp_clock,
+#endif
 };
 
 
@@ -654,7 +904,41 @@ BUILD_ASSERT((CONFIG_ETH_NXP_S32_TX_RING_BUF_SIZE % FEATURE_GMAC_DATA_BUS_WIDTH_
 		ARG_UNUSED(chan);							\
 											\
 		k_sem_give(&ctx->tx_sem);						\
+		ETH_NXP_S32_TX_TS_KICK(ctx);						\
 	}
+
+#if defined(CONFIG_PTP_CLOCK_NXP_S32_GMAC)
+#define ETH_NXP_S32_TX_TS_KICK(ctx)							\
+	if ((ctx)->tx_ts_pending != 0U) {						\
+		k_work_submit(&(ctx)->tx_ts_work);					\
+	}
+
+#define ETH_NXP_S32_PTP_NODE(n) DT_CHILD(DT_DRV_INST(n), ptp_clock)
+
+#define ETH_NXP_S32_PTP_DEVICE(n)							\
+	static const struct eth_nxp_s32_ptp_config eth_nxp_s32_ptp_config_##n = {	\
+		.eth_dev = DEVICE_DT_INST_GET(n),					\
+		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(n, ptp)),	\
+		.clock_subsys = (clock_control_subsys_t)				\
+			DT_INST_CLOCKS_CELL_BY_NAME(n, ptp, name),			\
+	};										\
+	static struct eth_nxp_s32_ptp_data eth_nxp_s32_ptp_data_##n;			\
+	/* Set up by the Ethernet device, after Gmac_Ip_Init() */			\
+	DEVICE_DT_DEFINE(ETH_NXP_S32_PTP_NODE(n), NULL, NULL,				\
+			 &eth_nxp_s32_ptp_data_##n, &eth_nxp_s32_ptp_config_##n,	\
+			 POST_KERNEL, CONFIG_ETH_INIT_PRIORITY, &eth_nxp_s32_ptp_api);
+
+#define ETH_NXP_S32_PTP_CLOCK(n)							\
+	COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(ETH_NXP_S32_PTP_NODE(n)),			\
+		    (.ptp_clock = DEVICE_DT_GET(ETH_NXP_S32_PTP_NODE(n)),), ())
+#define ETH_NXP_S32_PTP_DEFINE(n)							\
+	IF_ENABLED(DT_NODE_HAS_STATUS_OKAY(ETH_NXP_S32_PTP_NODE(n)),			\
+		   (ETH_NXP_S32_PTP_DEVICE(n)))
+#else
+#define ETH_NXP_S32_TX_TS_KICK(ctx)
+#define ETH_NXP_S32_PTP_CLOCK(n)
+#define ETH_NXP_S32_PTP_DEFINE(n)
+#endif
 
 #define _ETH_NXP_S32_RING(n, name, len, buf_size)					\
 	static Gmac_Ip_BufferDescriptorType eth_nxp_s32_##name##ring_desc_##n[len]	\
@@ -792,9 +1076,11 @@ BUILD_ASSERT((CONFIG_ETH_NXP_S32_TX_RING_BUF_SIZE % FEATURE_GMAC_DATA_BUS_WIDTH_
 		.tx_irq = DT_INST_IRQ_BY_NAME(n, tx, irq),				\
 		.tx_ring_idx = 0U,							\
 		.rx_ring_idx = 0U,							\
+		ETH_NXP_S32_PTP_CLOCK(n)						\
 	};										\
 											\
 	static struct eth_nxp_s32_data eth_nxp_s32_data_##n;				\
+	ETH_NXP_S32_PTP_DEFINE(n)							\
 											\
 	ETH_NET_DEVICE_DT_INST_DEFINE(n,						\
 				eth_nxp_s32_init,					\
