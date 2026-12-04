@@ -139,6 +139,13 @@ SYS_INIT(soc_start_cm7_2, PRE_KERNEL_2, 0);
 
 void soc_early_init_hook(void)
 {
+	if (IS_ENABLED(CONFIG_SOC_S32K3_NO_STREAMING_WRITES)) {
+		/* See CONFIG_SOC_S32K3_NO_STREAMING_WRITES */
+		SCnSCB->ACTLR |= SCnSCB_ACTLR_DISRAMODE_Msk;
+		barrier_dsync_fence_full();
+		barrier_isync_fence_full();
+	}
+
 	sys_cache_instr_enable();
 	sys_cache_data_enable();
 

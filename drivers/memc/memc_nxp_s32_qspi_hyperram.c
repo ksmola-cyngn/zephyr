@@ -163,12 +163,7 @@ static int memc_nxp_s32_qspi_hyperram_init(const struct device *dev)
 	cfg->base->SPTRCLR = cfg->base->SPTRCLR | QuadSPI_SPTRCLR_PREFETCH_DIS_MASK |
 			     QuadSPI_SPTRCLR_BFPTRC_MASK | QuadSPI_SPTRCLR_IPPTRC_MASK;
 
-	if (IS_ENABLED(CONFIG_MEMC_NXP_S32_QSPI_HYPERRAM_NO_STREAMING_WRITES)) {
-		/* See CONFIG_MEMC_NXP_S32_QSPI_HYPERRAM_NO_STREAMING_WRITES */
-		SCnSCB->ACTLR |= SCnSCB_ACTLR_DISRAMODE_Msk;
-		barrier_dsync_fence_full();
-		barrier_isync_fence_full();
-	}
+	/* Streaming writes are off on every core that uses it: CONFIG_SOC_S32K3_NO_STREAMING_WRITES */
 
 	return 0;
 }

@@ -32,6 +32,17 @@ config SOC_S32K3_CODE_PARTITION_OFFSET
 	help
 	  Offset of the code partition in flash.
 
+config SOC_S32K3_NO_STREAMING_WRITES
+	bool "No streaming (non-allocating) writes"
+	default y if MEMC_NXP_S32_QSPI_HYPERRAM || $(dt_nodelabel_enabled,hyperram)
+	help
+	  Set ACTLR.DISRAMODE at boot. The Cortex-M7 otherwise turns long runs of
+	  stores (memset, memcpy) into writes that bypass the data cache, and
+	  back-to-back byte or halfword writes stall the QuadSPI with a HyperRAM
+	  on it. Every core that writes the HyperRAM needs this, not only the one
+	  that sets the HyperRAM up: on another core, give the window the node
+	  label "hyperram" or enable this.
+
 config SOC_S32K3_IVT
 	bool
 	default y if XIP && (!BOOTLOADER_MCUBOOT || MCUBOOT) && !SOC_S32K358_CM7_2 && \
