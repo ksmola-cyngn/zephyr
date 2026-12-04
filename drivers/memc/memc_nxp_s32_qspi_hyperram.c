@@ -163,7 +163,7 @@ static int memc_nxp_s32_qspi_hyperram_init(const struct device *dev)
 	cfg->base->SPTRCLR = cfg->base->SPTRCLR | QuadSPI_SPTRCLR_PREFETCH_DIS_MASK |
 			     QuadSPI_SPTRCLR_BFPTRC_MASK | QuadSPI_SPTRCLR_IPPTRC_MASK;
 
-	/* Streaming writes are off on every core that uses it: CONFIG_SOC_S32K3_NO_STREAMING_WRITES */
+	/* No streaming writes on any core using it: CONFIG_SOC_S32K3_NO_STREAMING_WRITES */
 
 	return 0;
 }
